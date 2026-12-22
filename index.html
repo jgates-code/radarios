@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>RADAR</title>
+<style>
+  /* RADAR ward board. White board, black ink; colour only ever means status. */
+  :root {
+    --board: #ffffff; --ink: #111111; --soft: #4d4d4d; --rule: #bdbdbd; --press: #ececec;
+    --red: #cc1230; --red-deep: #8c0b20; --on-red: #ffffff;
+    --amber: #ffd23f; --on-amber: #111111;
+    --done: #45b06c; --on-done: #111111; --home: #45b06c; --on-home: #111111; --r: 7px;
+  }
+  :root.night {
+    --board: #161616; --ink: #dedede; --soft: #a3a3a3; --rule: #444444; --press: #2a2a2a;
+    --red: #a31229; --red-deep: #6a0b1a; --on-red: #ffffff;
+    --amber: #c79a1c; --on-amber: #111111;
+    --done: #4a9d6e; --on-done: #111111; --home: #4a9d6e; --on-home: #111111;
+  }
+
+  * {
+    box-sizing: border-box; margin: 0; padding: 0;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  body {
+    background: var(--board); color: var(--ink);
+    height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  header {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    padding: 6px 16px; border-bottom: 4px solid var(--ink); flex-shrink: 0;
+  }
+  h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.5px; }
+  .head-right { display: flex; align-items: center; gap: 22px; }
+  .clock { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  .night-btn { min-height: 44px; padding: 0 4px; font-size: 1rem; text-decoration: underline; text-underline-offset: 4px; }
+
+  /* Today's tally in the header: resets at midnight or when the page reloads. Nothing is saved. */
+  .day-counts { display: flex; gap: 22px; align-items: center; }
+  .dc { display: flex; align-items: center; gap: 8px; min-height: 46px; font-size: 1rem; white-space: nowrap; }
+  .dc b { font-size: 1.75rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; display: inline-block; }
+  .dc-home b { min-width: 46px; padding: 6px 10px; text-align: center; background: var(--home); color: var(--on-home); }
+  .dc-home.bump b { animation: home-swell 2.2s ease-out; }
+  .dc-failed.bump b { animation: home-swell 0.6s ease; }
+  @keyframes home-swell { 0%, 100% { transform: scale(1); } 15%, 55% { transform: scale(1.35); } }
+
+  /* Tap a count to correct it: a central pop-up */
+  .dc-modal {
+    position: fixed; inset: 0; z-index: 1000; display: none;
+    align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55);
+  }
+  .dc-modal.on { display: flex; }
+  .dc-panel { background: var(--board); border: 4px solid var(--ink); padding: 22px 26px; text-align: center; min-width: 320px; }
+  .dc-edit-label { font-size: 1.25rem; font-weight: 700; margin-bottom: 14px; }
+  .dc-edit-row { display: flex; align-items: center; justify-content: center; gap: 18px; }
+  .dc-panel button { min-width: 72px; min-height: 72px; border: 2px solid var(--ink); font-size: 2.2rem; font-weight: 700; }
+  .dc-panel button:active { background: var(--press); }
+  .dc-edit-val { min-width: 70px; font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dc-panel .dc-done { margin-top: 16px; width: 100%; min-height: 54px; font-size: 1.1rem; background: var(--ink); color: var(--board); }
+  .dc-panel .dc-hint { margin-top: 10px; font-size: 0.9rem; color: var(--soft); }
+
+  /* The board: Today above Tomorrow, one row per bed, one column per job */
+  .board { flex: 1; overflow-y: auto; padding: 0 16px 24px; -webkit-overflow-scrolling: touch; }
+  .day + .day { margin-top: 22px; }
+  .day-head { position: sticky; top: 0; z-index: 10; background: var(--board); border-bottom: 3px solid var(--ink); }
+  .day-line { display: flex; justify-content: space-between; align-items: center; padding: 8px 0 2px; }
+  .day-title { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.5px; }
+  .day-title span { font-weight: 400; color: var(--soft); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .add-btn { min-height: 46px; padding: 0 20px; background: var(--ink); color: var(--board); font-size: 1.1rem; font-weight: 700; }
+  .add-btn:active { opacity: 0.8; }
+
+  .cols, .bed-card { display: grid; grid-template-columns: 76px minmax(0, 1fr) 146px; column-gap: 10px; align-items: stretch; }
+  .cols { font-size: 1rem; font-weight: 700; padding: 4px 0 5px; }
+  .cols > div:nth-child(2), .tile-container { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 4px; }
+  .cols > div:nth-child(2) span { padding-left: 9px; }
+
+  .bed-card { position: relative; border-bottom: 1px solid var(--rule); padding: 4px 0; min-height: 70px; }
+  .bed-card.completed-dim { opacity: 0.6; }
+  .bed-badge { font-size: 2.9rem; font-weight: 700; line-height: 1; letter-spacing: -2px; text-align: left; font-variant-numeric: tabular-nums; }
+  .bed-badge:active { background: var(--press); }
+
+  .tile { min-width: 0; min-height: 62px; padding: 6px 4px 6px 9px; text-align: left; display: flex; flex-direction: column; justify-content: center; }
+  .tile:active { opacity: 0.75; }
+  .tile-title { display: none; }
+  .tile-subtitle { font-size: 1.08rem; font-weight: 700; line-height: 1.12; }
+  .tile-time { font-size: 0.875rem; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+  /* Red breathes slowly to a deeper red; white text stays readable throughout.
+     Reds stuck past STALE_MINUTES in Today breathe twice as fast. */
+  .state-red { background-color: var(--red); color: var(--on-red); animation: red-fade 2.4s ease-in-out infinite; }
+  .state-red.stale { animation-duration: 1.2s; }
+  @keyframes red-fade { 0%, 100% { background-color: var(--red); } 50% { background-color: var(--red-deep); } }
+  .state-amber { background: var(--amber); color: var(--on-amber); }
+  /* Done: solid green with a tick. Lighter than the red, so the two differ in more than hue */
+  .state-green { background: var(--done); color: var(--on-done); }
+  .state-green .tile-subtitle::before { content: "\2713\00a0"; }
+
+  .row-actions { display: flex; align-items: stretch; justify-content: space-between; gap: 8px; }
+  .btn-move { flex: 1; font-size: 1rem; text-align: left; padding-left: 6px; text-decoration: underline; text-underline-offset: 4px; }
+  .btn-delete { width: 48px; font-size: 1.9rem; line-height: 1; color: var(--soft); }
+  .btn-move:active, .btn-delete:active { background: var(--press); }
+
+  /* Bed moved marker: stays until someone confirms it at the huddle */
+  .moved-chip {
+    grid-column: 1 / -1; min-height: 44px; margin-top: 4px; padding: 0 10px; text-align: left;
+    border: 2px solid var(--ink); font-size: 1rem; font-weight: 700;
+  }
+  .moved-chip:active { background: var(--press); }
+  .none { padding: 20px 0; font-size: 1.1rem; color: var(--soft); border-bottom: 1px solid var(--rule); }
+
+  /* "Discharge successful?" sits over its own row only */
+  .ask-panel { position: absolute; inset: 0; z-index: 5; background: var(--board); display: flex; align-items: center; gap: 16px; padding: 4px 0; }
+  .ask-head { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
+  .ask-bed { min-width: 66px; font-size: 2.9rem; font-weight: 700; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  .ask-q { font-size: 1.35rem; font-weight: 700; }
+  .ask-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; min-width: 0; align-self: stretch; }
+  .ask-btns button { font-size: 1.15rem; font-weight: 700; padding: 4px 8px; border: 3px solid var(--ink); }
+  .ask-btns button.c-yes { background: var(--home); border-color: var(--home); color: var(--on-home); }
+  .ask-btns button:active { opacity: 0.8; }
+  .ask-btns small { display: block; font-size: 0.9rem; font-weight: 400; margin-top: 2px; }
+
+  /* "Yes, gone home": the bed number does one celebratory spin, then the row bows out */
+  .ask-bed.spin { animation: bed-spin 0.6s cubic-bezier(0.3, 0.7, 0.3, 1); }
+  @keyframes bed-spin { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.4); } 100% { transform: rotate(360deg) scale(1); } }
+  .bed-card.leaving { transition: opacity 0.3s ease 0.55s; opacity: 0; pointer-events: none; }
+
+  /* Bed number picker */
+  #picker {
+    position: fixed; inset: 0; z-index: 99; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+    opacity: 0; visibility: hidden; transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+  }
+  #picker.on { opacity: 1; visibility: visible; transition: opacity 0.15s ease, visibility 0s; }
+  .sheet { background: var(--board); border: 4px solid var(--ink); padding: 20px; max-width: 580px; width: 100%; }
+  .sheet h2 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.5px; margin-bottom: 14px; }
+  .pgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .pgrid button { border: 2px solid var(--ink); min-height: 68px; font-size: 1.8rem; font-weight: 700; }
+  .pgrid button:active { background: var(--ink); color: var(--board); }
+  .pgrid button:disabled { border-color: var(--rule); color: var(--rule); text-decoration: line-through; cursor: not-allowed; }
+  .pcancel { margin-top: 14px; width: 100%; min-height: 52px; font-size: 1.1rem; text-decoration: underline; text-underline-offset: 4px; }
+
+  /* Slightly softened corners */
+  .tile, .add-btn, .dc-home b, .moved-chip, .ask-btns button, .pgrid button, .dc-panel button, .bed-badge, .btn-move, .btn-delete { border-radius: var(--r); }
+  .sheet, .dc-panel { border-radius: 12px; }
+
+  /* iPad held upright */
+  @media (max-width: 900px) {
+    header, .board { padding-left: 10px; padding-right: 10px; }
+    .head-right, .day-counts { gap: 14px; }
+    .cols, .bed-card { grid-template-columns: 58px minmax(0, 1fr) 106px; column-gap: 6px; }
+    .cols { font-size: 0.875rem; }
+    .cols > div:nth-child(2) span, .tile { padding-left: 5px; }
+    .bed-badge, .ask-bed { font-size: 2.3rem; }
+    .ask-bed { min-width: 52px; }
+    .tile-subtitle { font-size: 0.875rem; }
+    .btn-move { font-size: 0.875rem; padding-left: 2px; }
+    .btn-delete { width: 40px; }
+    .ask-q { font-size: 1.05rem; }
+  }
+  /* Phone */
+  @media (max-width: 640px) {
+    header, .head-right { flex-wrap: wrap; gap: 0 14px; }
+    h1, .clock { font-size: 1.4rem; }
+    .cols { display: none; }
+    .bed-card { grid-template-columns: 52px minmax(0, 1fr); }
+    .tile-container { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; }
+    .tile-title { display: block; font-size: 0.8rem; }
+    .row-actions { grid-column: 1 / -1; min-height: 44px; }
+    .ask-panel { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; }
+    .ask-btns { flex: 0 1 80px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .state-red, .state-red.stale, .ask-bed.spin, .dc.bump b { animation: none !important; }
+  }
+
+  /* Mr Green walks home */
+  .mg-stage {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: 270px;
+    pointer-events: none;
+    z-index: 900;
+    background: var(--board);
+    border-top: 4px solid var(--ink);
+  }
+  .mg-house { position: absolute; right: 24px; bottom: 10px; }
+  .mg-house .mg-door, .mg-house .mg-window { transition: fill 0.6s ease; }
+  .mg-house.lit .mg-door, .mg-house.lit .mg-window { fill: #fbbf24; }
+  .mg-post { position: absolute; left: 0; bottom: 6px; opacity: 0; transition: opacity 0.3s ease; }
+  .mg-post.on { opacity: 1; }
+  .mg-walker { position: absolute; left: 0; bottom: 6px; width: 288px; }
+  .mg-img { display: block; max-height: 206px; max-width: 288px; }
+
+  .mg-bubble {
+    position: absolute;
+    font-weight: 900;
+    font-size: 1rem;
+    padding: 6px 12px;
+    border: 2px solid var(--ink);
+    white-space: nowrap;
+  }
+  .mg-bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -8px;
+    border: 8px solid transparent;
+    border-bottom: 0;
+  }
+  .mg-tag { left: 26px; bottom: 216px; background: var(--home); border-color: var(--home); color: var(--on-home); }
+  .mg-tag::after { left: 40px; border-top-color: var(--home); }
+  .mg-speech, .mg-dogspeech {
+    background: #fff;
+    color: #111;
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .mg-speech { left: 122px; bottom: 168px; }
+  .mg-speech::after { left: 14px; border-top-color: var(--ink); }
+  .mg-dogspeech { left: 248px; bottom: 122px; }
+  .mg-dogspeech::after { left: 10px; border-top-color: var(--ink); }
+  .mg-speech.on, .mg-dogspeech.on { opacity: 1; transform: none; }
+
+  /* thin white outline so the black campaign line-work shows on a dark board */
+  .mg-figure { display: block; overflow: visible; filter: drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 1.2px #fff) drop-shadow(0 0 0.6px #fff); }
+  .mg-figure g, .mg-figure line, .mg-figure path { transform-box: fill-box; }
+  .mg-man { animation: mg-bob 0.6s ease-in-out infinite; }
+  .mg-leg { transform-origin: top center; }
+  .mg-leg-a { animation: mg-step 1.2s ease-in-out infinite; }
+  .mg-leg-b { animation: mg-step 1.2s ease-in-out infinite reverse; }
+  .mg-stick { transform-origin: top center; animation: mg-stick 1.2s ease-in-out infinite; }
+  .mg-dleg { transform-origin: top center; }
+  .mg-dleg-a { animation: mg-step 0.5s ease-in-out infinite; }
+  .mg-dleg-b { animation: mg-step 0.5s ease-in-out infinite reverse; }
+  .mg-dog { animation: mg-bob 0.25s ease-in-out infinite; }
+  .mg-tail { transform-origin: bottom center; animation: mg-wag 0.3s ease-in-out infinite alternate; }
+  .mg-head, .mg-dog-rear, .mg-dog-body, .mg-dog-head, .mg-arm-back { transition: transform 0.35s ease; }
+  .mg-arm-back { transform-origin: top right; }
+  .mg-head { transform-origin: bottom center; }
+  .mg-arm-back { animation: mg-swing 1.2s ease-in-out infinite; }
+  .mg-dog-head { transform-origin: left center; }
+  .mg-dog-body { transform-origin: right center; }
+  .mg-watch { opacity: 0; transition: opacity 0.2s ease; }
+
+  /* stopped: legs and bobbing pause, the tail keeps wagging */
+  .mg-paused .mg-leg, .mg-paused .mg-stick, .mg-paused .mg-dleg, .mg-paused .mg-arm-back,
+  .mg-paused .mg-man, .mg-paused .mg-dog { animation-play-state: paused; }
+
+  /* waves to the team */
+  .mg-waving .mg-arm-back { animation: mg-wave 0.4s ease-in-out infinite alternate; }
+  .mg-waving .mg-head { transform: rotate(-6deg); }
+  /* checks his watch */
+  .mg-watching .mg-arm-back { animation: none; transform: rotate(100deg) translate(4px, 2px); }
+  .mg-watching .mg-head { transform: rotate(-8deg); }
+  .mg-watching .mg-watch { opacity: 1; }
+  /* dog sits */
+  .mg-sit .mg-dog-rear { transform: translateY(14px) scaleY(0.5); }
+  .mg-sit .mg-dog-body { transform: rotate(-16deg); }
+  /* dog sniffs */
+  .mg-sniff .mg-dog-head { animation: mg-sniff 0.35s ease-in-out infinite alternate; }
+  /* a wee jig */
+  .mg-jig .mg-man { animation: mg-jig 0.35s ease-in-out 4; }
+  .mg-jig .mg-head { transform: rotate(8deg); }
+  /* zoomies: everything moves faster, the lead pulls tight */
+  .mg-zoomies .mg-leg-a, .mg-zoomies .mg-leg-b, .mg-zoomies .mg-stick { animation-duration: 0.45s; }
+  .mg-zoomies .mg-dleg-a, .mg-zoomies .mg-dleg-b { animation-duration: 0.2s; }
+  .mg-zoomies .mg-dog { transform: translateX(10px); }
+  .mg-zoomies .mg-lead { d: path("M110 102 Q160 112 216 112"); }
+
+  @keyframes mg-step { 0%, 100% { transform: rotate(14deg); } 50% { transform: rotate(-14deg); } }
+  @keyframes mg-stick { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+  @keyframes mg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  @keyframes mg-wag { from { transform: rotate(-12deg); } to { transform: rotate(16deg); } }
+  @keyframes mg-swing { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(10deg); } }
+  @keyframes mg-wave { from { transform: rotate(105deg); } to { transform: rotate(140deg); } }
+  /* looks up at the sky */
+  .mg-looking .mg-head { transform: rotate(-14deg) translateY(-2px); }
+  /* dog bounces with excitement */
+  .mg-doghop .mg-dog { animation: mg-doghop 0.32s ease-in-out 4; }
+  @keyframes mg-doghop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+  @keyframes mg-sniff { from { transform: rotate(14deg) translate(0, 6px); } to { transform: rotate(22deg) translate(1px, 9px); } }
+  @keyframes mg-jig { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  @keyframes mg-jig { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  @keyframes mg-jig { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+
+  /* ---- Glass finish. Real blur only on the headings and pop-ups; tiles use a light rim and sheen, so an older iPad isn't blurring dozens of tiles. ---- */
+  :root { --r: 14px; --pane: rgba(255,255,255,.62); --rim: rgba(255,255,255,.75); --edge: rgba(20,40,60,.16); --rule: rgba(20,40,60,.16);
+    --wall: radial-gradient(60% 55% at 12% 8%, #cfe3ea 0, transparent 100%), radial-gradient(55% 60% at 92% 30%, #e6e0d2 0, transparent 100%), radial-gradient(70% 60% at 45% 100%, #cbdccf 0, transparent 100%), #e9eef0; }
+  :root.night { --pane: rgba(38,42,44,.6); --rim: rgba(255,255,255,.22); --edge: rgba(0,0,0,.5); --rule: rgba(255,255,255,.14);
+    --wall: radial-gradient(60% 55% at 12% 8%, #20343a 0, transparent 100%), radial-gradient(55% 60% at 92% 30%, #302c22 0, transparent 100%), radial-gradient(70% 60% at 45% 100%, #1d3024 0, transparent 100%), #131617; }
+  body { background: var(--wall); }
+  header { border-bottom: 0; padding-top: 10px; }
+  .board { padding-top: 0; }
+  .day-head, .sheet, .dc-panel {
+    background: var(--pane); border: 1px solid var(--rim);
+    -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+    box-shadow: 0 6px 20px var(--edge), inset 0 1px 0 var(--rim);
+  }
+  .day-head { border-radius: 18px; margin: 0 -8px 4px; padding: 0 8px; }
+  .sheet, .dc-panel { border-radius: 26px; }
+  .tile, .dc-home b, .ask-btns button.c-yes {
+    background-image: linear-gradient(180deg, rgba(255,255,255,.30) 0, rgba(255,255,255,.06) 32%, rgba(255,255,255,0) 60%, rgba(0,0,0,.07) 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.28), inset 0 1.5px 1px rgba(255,255,255,.65), inset 0 -1px 1px rgba(0,0,0,.14), 0 3px 8px var(--edge);
+  }
+  .state-amber { background-color: var(--amber); }
+  .state-green { background-color: var(--done); }
+  .ask-btns button.c-yes, .dc-home b { background-color: var(--home); }
+  :root.night .tile, :root.night .dc-home b { background-image: linear-gradient(180deg, rgba(255,255,255,.14) 0, rgba(255,255,255,.03) 32%, transparent 60%, rgba(0,0,0,.12) 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1.5px 1px rgba(255,255,255,.32), 0 3px 8px var(--edge); }
+  .add-btn { border-radius: 23px; box-shadow: inset 0 1px 1px rgba(255,255,255,.35), 0 3px 8px var(--edge); }
+  .bed-card { border-bottom: 0; padding: 5px 0; }
+  .tile-container { column-gap: 6px; }
+  .none { border-bottom: 0; }
+  .ask-panel { background: var(--pane); border-radius: var(--r); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); padding: 4px 6px; }
+  .ask-btns button, .moved-chip, .pgrid button, .dc-panel button { border-width: 1.5px; background-color: var(--pane); }
+  .bed-card.asking .tile-container, .bed-card.asking .row-actions, .bed-card.asking > .bed-badge { visibility: hidden; }
+  .mg-stage { background: var(--pane); border-top: 1px solid var(--rim); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+  @media (prefers-reduced-transparency: reduce) { .day-head, .sheet, .dc-panel, .ask-panel, .mg-stage { background: var(--board); } }
+
+  /* Undo for a cleared bed */
+  .undo-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 950; display: none; align-items: center; gap: 20px;
+    padding: 8px 8px 8px 22px; border-radius: 34px; background: var(--ink); color: var(--board); font-size: 1.15rem; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 20px var(--edge); }
+  .undo-bar.on { display: flex; }
+  .undo-bar button { min-height: 52px; padding: 0 26px; border-radius: 26px; background: var(--board); color: var(--ink); font-weight: 700; }
+  @media (min-width: 901px) { .btn-move { white-space: nowrap; } .row-actions { gap: 0; } .btn-delete { width: 46px; } }
+
+  /* Upright iPad: bigger words. The tick moves down beside the time to make room. */
+  @media (min-width: 800px) and (max-width: 900px) {
+    .cols, .bed-card { grid-template-columns: 58px minmax(0, 1fr) 100px; column-gap: 6px; }
+    .cols > div:nth-child(2), .tile-container { column-gap: 5px; }
+    .cols { font-size: 0.9375rem; letter-spacing: -0.2px; white-space: nowrap; }
+    .cols > div:nth-child(2) span, .tile { padding-left: 7px; }
+    .tile { padding-right: 2px; }
+    .tile-subtitle { font-size: 1rem; letter-spacing: -0.2px; white-space: nowrap; }
+    .tile-time { font-size: 0.9375rem; }
+    .state-green .tile-subtitle::before { content: none; }
+    .state-green .tile-time::before { content: "\2713\00a0"; font-weight: 700; font-size: 1.1rem; line-height: 1; }
+    .bed-badge, .ask-bed { font-size: 2.6rem; }
+    .row-actions { gap: 0; }
+    .btn-move { font-size: 0.9375rem; }
+    .btn-delete { width: 38px; }
+  }
+  @media (min-width: 641px) and (max-width: 799px) {
+    .state-green .tile-subtitle::before { content: none; }
+    .state-green .tile-time::before { content: "\2713\00a0"; font-weight: 700; }
+  }
+
+  /* Radar wallpaper: sits behind everything, never moves, ignores taps, uses no status colour */
+  .scope { position: fixed; left: 50%; top: 66%; width: 150vmax; height: 150vmax; transform: translate(-50%, -50%); z-index: -1; pointer-events: none; --line: rgba(24,62,78,.12); --sweep: rgba(24,62,78,.34); }
+  :root.night .scope { --line: rgba(190,225,235,.13); --sweep: rgba(190,225,235,.27); }
+  /* The sweep arm: hidden by day, parked at night, goes round once when someone goes home */
+  .scope .arm { position: absolute; inset: 0; opacity: 0; will-change: transform; }
+  .scope .arm::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from -28deg, transparent 0, var(--sweep) 62deg, transparent 62.2deg); }
+  :root.night .scope .arm { opacity: 0.45; }
+  .scope .ticks { display: none; }
+  :root.night .scope .ticks { display: inline; }
+  .scope svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--line); stroke-width: 1.6; }
+</style>
+</head>
+<body>
+<div class="scope" aria-hidden="true"><svg viewBox="0 0 1000 1000"><circle cx="500" cy="500" r="60"/><circle cx="500" cy="500" r="122"/><circle cx="500" cy="500" r="184"/><circle cx="500" cy="500" r="246"/><circle cx="500" cy="500" r="308"/><circle cx="500" cy="500" r="370"/><circle cx="500" cy="500" r="432"/><circle cx="500" cy="500" r="494"/><path d="M0 500H1000M500 0V1000"/><g class="ticks"><path d="M808.0 500.0L830.0 500.0"/><path d="M806.3 532.2L818.2 533.4"/><path d="M801.3 564.0L813.0 566.5"/><path d="M792.9 595.2L804.3 598.9"/><path d="M781.4 625.3L792.3 630.2"/><path d="M766.7 654.0L785.8 665.0"/><path d="M749.2 681.0L758.9 688.1"/><path d="M728.9 706.1L737.8 714.1"/><path d="M706.1 728.9L714.1 737.8"/><path d="M681.0 749.2L688.1 758.9"/><path d="M654.0 766.7L665.0 785.8"/><path d="M625.3 781.4L630.2 792.3"/><path d="M595.2 792.9L598.9 804.3"/><path d="M564.0 801.3L566.5 813.0"/><path d="M532.2 806.3L533.4 818.2"/><path d="M500.0 808.0L500.0 830.0"/><path d="M467.8 806.3L466.6 818.2"/><path d="M436.0 801.3L433.5 813.0"/><path d="M404.8 792.9L401.1 804.3"/><path d="M374.7 781.4L369.8 792.3"/><path d="M346.0 766.7L335.0 785.8"/><path d="M319.0 749.2L311.9 758.9"/><path d="M293.9 728.9L285.9 737.8"/><path d="M271.1 706.1L262.2 714.1"/><path d="M250.8 681.0L241.1 688.1"/><path d="M233.3 654.0L214.2 665.0"/><path d="M218.6 625.3L207.7 630.2"/><path d="M207.1 595.2L195.7 598.9"/><path d="M198.7 564.0L187.0 566.5"/><path d="M193.7 532.2L181.8 533.4"/><path d="M192.0 500.0L170.0 500.0"/><path d="M193.7 467.8L181.8 466.6"/><path d="M198.7 436.0L187.0 433.5"/><path d="M207.1 404.8L195.7 401.1"/><path d="M218.6 374.7L207.7 369.8"/><path d="M233.3 346.0L214.2 335.0"/><path d="M250.8 319.0L241.1 311.9"/><path d="M271.1 293.9L262.2 285.9"/><path d="M293.9 271.1L285.9 262.2"/><path d="M319.0 250.8L311.9 241.1"/><path d="M346.0 233.3L335.0 214.2"/><path d="M374.7 218.6L369.8 207.7"/><path d="M404.8 207.1L401.1 195.7"/><path d="M436.0 198.7L433.5 187.0"/><path d="M467.8 193.7L466.6 181.8"/><path d="M500.0 192.0L500.0 170.0"/><path d="M532.2 193.7L533.4 181.8"/><path d="M564.0 198.7L566.5 187.0"/><path d="M595.2 207.1L598.9 195.7"/><path d="M625.3 218.6L630.2 207.7"/><path d="M654.0 233.3L665.0 214.2"/><path d="M681.0 250.8L688.1 241.1"/><path d="M706.1 271.1L714.1 262.2"/><path d="M728.9 293.9L737.8 285.9"/><path d="M749.2 319.0L758.9 311.9"/><path d="M766.7 346.0L785.8 335.0"/><path d="M781.4 374.7L792.3 369.8"/><path d="M792.9 404.8L804.3 401.1"/><path d="M801.3 436.0L813.0 433.5"/><path d="M806.3 467.8L818.2 466.6"/></g></svg><div class="arm" id="arm"><svg viewBox="0 0 1000 1000"><path d="M500 500L779.6 85.5" stroke-width="2.6"/></svg></div></div>
+
+<header>
+  <h1>RADAR</h1>
+  <div class="head-right">
+    <div class="day-counts" aria-live="polite">
+      <button type="button" class="dc dc-home" id="dc-home" aria-label="Home today, tap to correct">Home today <b>0</b></button>
+      <button type="button" class="dc dc-failed" id="dc-failed" aria-label="Didn't happen, tap to correct">Didn't happen <b>0</b></button>
+    </div>
+    <button type="button" class="night-btn" id="nightBtn">Night</button>
+    <div class="clock" id="clock">--:--</div>
+  </div>
+</header>
+
+<main class="board">
+  <section class="day" id="colToday">
+    <div class="day-head">
+      <div class="day-line">
+        <h2 class="day-title">Today<span id="countToday">0</span></h2>
+        <button type="button" class="add-btn" onclick="openPicker('today')">Add bed</button>
+      </div>
+      <div class="cols" aria-hidden="true"><div>Bed</div><div><span>IDL</span><span>Meds</span><span>AHP</span><span>POC</span><span>Transport</span><span>Co-ordinator</span></div><div></div></div>
+    </div>
+    <div class="bed-list" id="listToday"></div>
+  </section>
+  <section class="day" id="colTomorrow">
+    <div class="day-head">
+      <div class="day-line">
+        <h2 class="day-title">Tomorrow<span id="countTomorrow">0</span></h2>
+        <button type="button" class="add-btn" onclick="openPicker('tomorrow')">Add bed</button>
+      </div>
+      <div class="cols" aria-hidden="true"><div>Bed</div><div><span>IDL</span><span>Meds</span><span>AHP</span><span>POC</span><span>Transport</span><span>Co-ordinator</span></div><div></div></div>
+    </div>
+    <div class="bed-list" id="listTomorrow"></div>
+  </section>
+</main>
+
+<div class="undo-bar" id="undoBar" role="status"><span id="undoText"></span><button type="button" onclick="undoRemove()">Undo</button></div>
+
+<div id="picker">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <h2 id="ptitle"></h2>
+    <div class="pgrid" id="pgrid"></div>
+    <button type="button" class="pcancel" id="pcancel" onclick="closePicker()">Cancel</button>
+  </div>
+</div>
+
+<script>
+  const BED_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15];
+
+  // Minutes a tile can stay red in the Today column before it fades faster (stuck).
+  const STALE_MINUTES = 120;
+
+  const DISCIPLINES = [
+    {
+      id: "idl",
+      name: "IDL",
+      steps: [
+        { label: "Not started", class: "state-red" },
+        { label: "Meds on", class: "state-amber" },
+        { label: "Complete", class: "state-green" }
+      ]
+    },
+    {
+      id: "meds",
+      name: "Meds",
+      steps: [
+        { label: "Not started", class: "state-red" },
+        { label: "At pharm", class: "state-amber" },
+        { label: "On ward", class: "state-green" }
+      ]
+    },
+    {
+      id: "ahp",
+      name: "AHP",
+      steps: [
+        { label: "Not asked", class: "state-red" },
+        { label: "Asked", class: "state-amber" },
+        { label: "Confirmed", class: "state-green" }
+      ]
+    },
+    {
+      id: "poc",
+      name: "POC",
+      steps: [
+        { label: "Not asked", class: "state-red" },
+        { label: "Asked", class: "state-amber" },
+        { label: "Confirmed", class: "state-green" }
+      ]
+    },
+    {
+      id: "transport",
+      name: "Transport",
+      steps: [
+        { label: "Not booked", class: "state-red" },
+        { label: "Form ready", class: "state-amber" },
+        { label: "Booked", class: "state-green" }
+      ]
+    },
+    {
+      id: "coordinator",
+      name: "Co-ordinator",
+      steps: [
+        { label: "No checks", class: "state-red" },
+        { label: "Checking", class: "state-amber" },
+        { label: "Signed off", class: "state-green" }
+      ]
+    }
+  ];
+
+  let beds = [];
+  let pickDay = null;
+  let pickMoveId = null;
+
+  function getTimeString() {
+    const now = new Date();
+    return now.toTimeString().substring(0, 5);
+  }
+
+  function pad(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function openPicker(targetDay) {
+    pickMoveId = null;
+    pickDay = targetDay;
+    document.getElementById("ptitle").textContent =
+      "Add to " + (targetDay === "today" ? "Today" : "Tomorrow");
+
+    const grid = document.getElementById("pgrid");
+    grid.innerHTML = "";
+    
+    const used = new Set(beds.map(b => Number(b.bed)));
+
+    BED_NUMBERS.forEach(n => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = n;
+      btn.disabled = used.has(n);
+      btn.addEventListener("click", () => addBed(n));
+      grid.appendChild(btn);
+    });
+
+    document.getElementById("picker").classList.add("on");
+  }
+
+  function closePicker() {
+    document.getElementById("picker").classList.remove("on");
+    pickMoveId = null;
+  }
+
+  // Tap a bed number to move that patient's tiles to a different (free) bed.
+  // Occupied beds are greyed out, so nothing can be overwritten.
+  function openMove(bedId) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+    pickMoveId = bedId;
+    document.getElementById("ptitle").textContent =
+      "Move bed " + pad(bed.bed) + " to...";
+
+    const grid = document.getElementById("pgrid");
+    grid.innerHTML = "";
+    const used = new Set(beds.map(b => Number(b.bed)));
+
+    BED_NUMBERS.forEach(n => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = n;
+      btn.disabled = used.has(n);
+      btn.addEventListener("click", () => moveBed(n));
+      grid.appendChild(btn);
+    });
+
+    document.getElementById("picker").classList.add("on");
+  }
+
+  function moveBed(n) {
+    const bed = beds.find(b => b.id === pickMoveId);
+    if (!bed) { closePicker(); return; }
+    if (!bed.movedFrom) bed.movedFrom = bed.bed;
+    bed.bed = Number(n);
+    if (bed.movedFrom === bed.bed) delete bed.movedFrom;
+    closePicker();
+    render();
+  }
+
+  // Someone has checked the tiles still fit this patient (e.g. at the huddle)
+  function confirmMoved(bedId) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+    delete bed.movedFrom;
+    render();
+  }
+
+  function addBed(n) {
+    const now = getTimeString();
+    beds.push({
+      id: Date.now(),
+      targetDay: pickDay,
+      bed: Number(n),
+      tiles: DISCIPLINES.map(d => ({
+        disciplineId: d.id,
+        currentStep: 0,
+        timestamp: now,
+        ms: Date.now()
+      }))
+    });
+    closePicker();
+    render();
+  }
+
+  document.getElementById("picker").addEventListener("click", (e) => {
+    if (e.target.id === "picker") {
+      closePicker();
+    }
+  });
+
+  function cycleTile(bedId, disciplineId) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+
+    const tile = bed.tiles.find(t => t.disciplineId === disciplineId);
+    if (!tile) return;
+
+    tile.currentStep = (tile.currentStep + 1) % 3;
+    tile.timestamp = getTimeString();
+    tile.ms = Date.now();
+
+    render();
+  }
+
+
+
+  // Spin the bed number on the card, then let it fade out. Skipped if the screen is set to reduce motion.
+  function spinOut(btn, done) {
+    const card = btn && btn.closest(".bed-card");
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!card || still) { done(); return; }
+    card.querySelectorAll(".ask-btns button").forEach(x => x.disabled = true);
+    const num = card.querySelector(".ask-bed");
+    if (num) num.classList.add("spin");
+    card.classList.add("leaving");
+    setTimeout(done, 900);
+  }
+
+  /* ---- Mr Green walks home: plays once on "Yes, gone home" ------------------
+     Each walk picks one funny moment at random, so three discharges a day stay fresh.
+     To use the real campaign artwork, put a transparent PNG/GIF of Mr Green and his
+     dog in the repo (e.g. mrgreen.png) and set MR_GREEN_IMAGE = "mrgreen.png"
+     (the funny moments then use speech bubbles only). Nothing is saved; no sound. */
+  const MR_GREEN_IMAGE = "";
+
+  const mgPick = list => list[Math.floor(Math.random() * list.length)];
+
+  const MG_MOMENTS = [
+    // Gives the team a wave
+    async (w) => {
+      await w.pause(true);
+      await w.say(mgPick(["Cheers, team!", "Cheerio the noo!", "Ye were braw, the lot o' ye!"]));
+      w.wave(true);
+      await w.wait(1500);
+      w.wave(false);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Dog sits down and refuses to budge
+    async (w) => {
+      await w.pause(true);
+      w.dogSit(true);
+      await w.dogSay("...");
+      await w.wait(1100);
+      await w.say(mgPick(["Biscuit when we get hame?", "C'mon, ya daft dug!", "Dinnae embarrass me in front o' the nurses!"]));
+      await w.wait(1300);
+      await w.dogSay("!");
+      w.dogSit(false);
+      await w.wait(500);
+      await w.dogSay(null);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Dog gets the zoomies and hurries them both along
+    async (w) => {
+      await w.dogSay(mgPick(["Squirrel!", "Sheep!", "A COO!"]));
+      await w.say(mgPick(["Steady on!", "Haud yer horses!", "Slow doon, ya numpty!"]));
+      await w.zoom();
+      await w.dogSay(null);
+      await w.say(null);
+    },
+    // A wee jig
+    async (w) => {
+      await w.pause(true);
+      await w.say(mgPick(["Free at last!", "Pure dead brilliant!", "Braw!"]));
+      await w.jig();
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Checks his watch
+    async (w) => {
+      await w.pause(true);
+      w.watch(true);
+      await w.say(mgPick(["Hame in time for the rugby!", "Just in time for the Sevens on the telly!", "Hame for ma tea!"]));
+      await w.wait(1600);
+      w.watch(false);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Dog sniffs a lamppost for far too long
+    async (w) => {
+      await w.pause(true);
+      w.post(true);
+      w.dogSniff(true);
+      await w.wait(900);
+      await w.say(mgPick(["Any time you're ready...", "Every lamppost in Gala, eh?", "Aye, take yer time, son."]));
+      await w.wait(1400);
+      w.dogSniff(false);
+      w.post(false);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Fish supper
+    async (w) => {
+      await w.pause(true);
+      await w.say("Fish supper on the way hame?");
+      await w.wait(700);
+      await w.dogSay("!!!");
+      await w.dogHop();
+      await w.dogSay(null);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Borders weather
+    async (w) => {
+      await w.pause(true);
+      w.look(true);
+      await w.say("Is that rain? In the Borders?!");
+      await w.wait(1400);
+      await w.say("Aye. Typical.");
+      await w.wait(1100);
+      w.look(false);
+      await w.say(null);
+      await w.pause(false);
+    },
+    // Common Riding season
+    async (w) => {
+      await w.pause(true);
+      await w.say(mgPick(["Common Riding's no' long noo!", "Ride the marches, son!"]));
+      await w.jig();
+      await w.say(null);
+      await w.pause(false);
+    }
+  ];
+
+  function mrGreenWalk(label) {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const stage = document.createElement("div");
+    stage.className = "mg-stage";
+    stage.setAttribute("aria-hidden", "true");
+
+    const house = document.createElement("div");
+    house.className = "mg-house";
+    house.innerHTML = `
+      <svg viewBox="0 0 120 110" width="120" height="110">
+        <path d="M10 52 L60 12 L110 52" fill="none" stroke="var(--ink)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+        <rect x="22" y="50" width="76" height="56" rx="3" fill="var(--board)" stroke="var(--ink)" stroke-width="4"/>
+        <rect x="82" y="20" width="10" height="20" fill="var(--ink)"/>
+        <rect class="mg-door" x="52" y="70" width="18" height="36" rx="2" fill="var(--rule)"/>
+        <rect class="mg-window" x="30" y="62" width="14" height="14" rx="2" fill="var(--rule)"/>
+        <rect class="mg-window" x="78" y="62" width="14" height="14" rx="2" fill="var(--rule)"/>
+      </svg>`;
+
+    const walker = document.createElement("div");
+    walker.className = "mg-walker";
+    const tag = document.createElement("div");
+    tag.className = "mg-bubble mg-tag";
+    tag.textContent = label;
+    const speech = document.createElement("div");
+    speech.className = "mg-bubble mg-speech";
+    const dogSpeech = document.createElement("div");
+    dogSpeech.className = "mg-bubble mg-dogspeech";
+    walker.append(tag, speech, dogSpeech);
+
+    const post = document.createElement("div");
+    post.className = "mg-post";
+    post.innerHTML = `<svg viewBox="0 0 30 150" width="36" height="180">
+        <rect x="12" y="20" width="6" height="128" rx="2" fill="#64748b"/>
+        <path d="M6 22 Q15 6 24 22 Z" fill="#94a3b8"/><circle cx="15" cy="23" r="4" fill="#fde68a"/>
+      </svg>`;
+
+    if (MR_GREEN_IMAGE) {
+      const img = document.createElement("img");
+      img.src = MR_GREEN_IMAGE;
+      img.alt = "";
+      img.className = "mg-img";
+      walker.appendChild(img);
+    } else {
+      const K = "#111111", W = "#fdfdfc", G = "#c9c9c7";
+      walker.insertAdjacentHTML("beforeend", `
+        <svg class="mg-figure" viewBox="0 0 240 172" width="288" height="206">
+          <path class="mg-lead" d="M110 102 Q160 128 206 112" fill="none" stroke="#94a3b8" stroke-width="2"/>
+          <g class="mg-man">
+            <!-- legs -->
+            <g class="mg-leg mg-leg-a"><line x1="63" y1="118" x2="62" y2="164" stroke="${K}" stroke-width="4.5" stroke-linecap="round"/></g>
+            <g class="mg-leg mg-leg-b"><line x1="81" y1="118" x2="82" y2="164" stroke="${K}" stroke-width="4.5" stroke-linecap="round"/></g>
+            <!-- free arm (waves / checks watch) -->
+            <g class="mg-arm-back">
+              <path d="M54 72 L42 96 Q34 98 31 104" fill="none" stroke="${K}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+              <g class="mg-watch"><rect x="38" y="94" width="9" height="7" rx="2" fill="#fbbf24" stroke="${K}" stroke-width="1.5"/></g>
+            </g>
+            <!-- body: green tube with a darker side -->
+            <path d="M56 60 Q51 84 51 104 L51 116 Q72 124 93 116 L93 100 Q92 78 87 60 Z" fill="#6db54c" stroke="${K}" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M83 62 Q89 82 89 100 L89 117 L93 116 L93 100 Q92 78 87 60 Z" fill="#578f3d"/>
+            <!-- stick arm and crook walking stick -->
+            <path d="M88 66 Q98 84 103 100 L108 100" fill="none" stroke="${K}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="mg-stick" d="M104 102 Q107 95 113 97 Q117 99 116 105 L116 162" fill="none" stroke="${K}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- head -->
+            <g class="mg-head">
+              <ellipse cx="51" cy="36" rx="5" ry="15" fill="${G}" stroke="${K}" stroke-width="3.5"/>
+              <ellipse cx="93" cy="36" rx="5" ry="15" fill="${G}" stroke="${K}" stroke-width="3.5"/>
+              <circle cx="51" cy="44" r="4.5" fill="${G}" stroke="${K}" stroke-width="3"/>
+              <circle cx="93" cy="44" r="4.5" fill="${G}" stroke="${K}" stroke-width="3"/>
+              <ellipse cx="72" cy="33" rx="21" ry="27" fill="${W}" stroke="${K}" stroke-width="4"/>
+              <path d="M80 10 Q91 20 91 36 Q90 50 84 58 Q88 44 87 32 Q86 18 80 10 Z" fill="${G}"/>
+              <path d="M66 16 Q71 15 75 16 M65 20 Q69 19 73 20" fill="none" stroke="${G}" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="64" cy="35" r="2.2" fill="${K}"/>
+              <circle cx="81" cy="35" r="2.2" fill="${K}"/>
+              <path d="M61 31 Q64 26 69 28 Q72 31 70 37 Q67 44 70 47 Q74 49 76 44" fill="none" stroke="${K}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M67 53 Q73 56 80 53" fill="none" stroke="${K}" stroke-width="3" stroke-linecap="round"/>
+            </g>
+          </g>
+          <g class="mg-dog">
+            <!-- back legs and tail (lower when sitting) -->
+            <g class="mg-dog-rear">
+              <path class="mg-tail" d="M163 124 Q152 106 160 96 Q160 106 168 118" fill="${W}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/>
+              <g class="mg-dleg mg-dleg-a"><path d="M166 134 L163 162 L170 160 L174 134" fill="${W}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/></g>
+              <g class="mg-dleg mg-dleg-b"><path d="M176 134 L176 162 L182 162 L184 134" fill="${G}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/></g>
+            </g>
+            <g class="mg-dleg mg-dleg-b"><path d="M196 134 L194 162 L200 162 L203 134" fill="${G}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/></g>
+            <g class="mg-dleg mg-dleg-a"><path d="M205 134 L208 162 L214 160 L212 134" fill="${W}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/></g>
+            <g class="mg-dog-body">
+              <path d="M162 138 Q160 118 172 114 L202 112 Q214 112 214 124 L214 138 Q188 142 162 138 Z" fill="${W}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/>
+              <path d="M174 114 Q176 124 184 124 Q192 124 193 113 Z" fill="${K}"/>
+              <g class="mg-dog-head">
+                <path d="M200 116 Q196 104 202 96 L210 94 L232 104 Q222 112 214 118 Q206 121 200 116 Z" fill="${W}" stroke="${K}" stroke-width="3.5" stroke-linejoin="round"/>
+                <path d="M201 98 L195 80 L208 94 Z" fill="${W}" stroke="${K}" stroke-width="3.2" stroke-linejoin="round"/>
+                <path d="M209 95 L216 79 L218 98 Z" fill="${W}" stroke="${K}" stroke-width="3.2" stroke-linejoin="round"/>
+                <path d="M226 101 L233 104 L227 108 Z" fill="${K}" stroke="${K}" stroke-width="2" stroke-linejoin="round"/>
+                <circle cx="211" cy="101" r="2" fill="${K}"/>
+                <path d="M215 110 Q219 113 223 110" fill="none" stroke="${K}" stroke-width="2.5" stroke-linecap="round"/>
+              </g>
+            </g>
+          </g>
+        </svg>`);
+    }
+
+    stage.append(house, post, walker);
+    document.body.appendChild(stage);
+
+    // ---- little helpers the funny moments use ----
+    let x = -240;
+    const endX = Math.max(0, window.innerWidth - 120 - 24 - 220);
+    const speed = (endX + 240) / 7000; // px per ms at a normal stroll
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const bubble = async (el, text) => {
+      if (text) { el.textContent = text; el.classList.add("on"); }
+      else el.classList.remove("on");
+      await wait(text ? 250 : 150);
+    };
+    const walkTo = (to, rate = 1) => {
+      const ms = Math.abs(to - x) / (speed * rate);
+      const a = walker.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${to}px)` }],
+        { duration: ms, easing: "linear", fill: "forwards" });
+      x = to;
+      return a.finished;
+    };
+    const w = {
+      wait,
+      say: t => bubble(speech, t),
+      dogSay: t => bubble(dogSpeech, t),
+      pause: async on => { walker.classList.toggle("mg-paused", on); await wait(on ? 150 : 0); },
+      wave: on => walker.classList.toggle("mg-waving", on),
+      watch: on => walker.classList.toggle("mg-watching", on),
+      dogSit: on => walker.classList.toggle("mg-sit", on),
+      dogSniff: on => walker.classList.toggle("mg-sniff", on),
+      post: on => {
+        if (on) { post.style.transform = `translateX(${x + 286}px)`; post.classList.add("on"); }
+        else post.classList.remove("on");
+      },
+      look: on => walker.classList.toggle("mg-looking", on),
+      dogHop: async () => {
+        walker.classList.add("mg-doghop");
+        await wait(1300);
+        walker.classList.remove("mg-doghop");
+      },
+      jig: async () => {
+        walker.classList.add("mg-jig");
+        await wait(1400);
+        walker.classList.remove("mg-jig");
+      },
+      zoom: async () => {
+        walker.classList.add("mg-zoomies");
+        await walkTo(Math.min(endX, x + 260), 3.2);
+        walker.classList.remove("mg-zoomies");
+      }
+    };
+
+    (async () => {
+      const mid = Math.round(endX * (0.35 + Math.random() * 0.2));
+      await walkTo(mid);
+      const moment = MG_MOMENTS[Math.floor(Math.random() * MG_MOMENTS.length)];
+      await moment(w);
+      await walkTo(endX);
+      walker.classList.add("mg-paused");
+      await w.dogSay(mgPick(["Woof!", "Hame!", "Woof! Woof!"]));
+      house.classList.add("lit");
+      await wait(900);
+      await w.dogSay(null);
+      walker.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: "forwards" });
+      await wait(1600);
+      await stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 800, fill: "forwards" }).finished;
+      stage.remove();
+    })().catch(() => stage.remove());
+  }
+
+  // ---- Today's tally (header). Resets at midnight or on reload. Nothing is saved. ----
+  let dayCounts = { home: 0, ward: 0, failed: 0 };
+  let countDay = new Date().toDateString();
+  function showCount(key) {
+    const el = document.getElementById("dc-" + key);
+    if (el) el.querySelector("b").textContent = dayCounts[key];
+  }
+  function rollDay() {
+    const d = new Date().toDateString();
+    if (d === countDay) return;
+    countDay = d;
+    Object.keys(dayCounts).forEach(k => { dayCounts[k] = 0; showCount(k); });
+  }
+  function bumpCount(key) {
+    rollDay();
+    dayCounts[key]++;
+    showCount(key);
+    const el = document.getElementById("dc-" + key);
+    if (el) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  }
+  setInterval(rollDay, 60000);
+
+  // ---- Tap a count to correct it (+ and - only). A central pop-up that closes itself. ----
+  const countEdit = document.createElement("div");
+  countEdit.className = "dc-modal";
+  countEdit.setAttribute("role", "dialog");
+  countEdit.setAttribute("aria-modal", "true");
+  countEdit.innerHTML = '<div class="dc-panel">' +
+    '<div class="dc-edit-label"></div>' +
+    '<div class="dc-edit-row"><button type="button" data-d="-1" aria-label="One less">&minus;</button>' +
+    '<span class="dc-edit-val">0</span>' +
+    '<button type="button" data-d="1" aria-label="One more">+</button></div>' +
+    '<button type="button" class="dc-done">Done</button>' +
+    '<div class="dc-hint">Closes by itself a moment after you change it</div></div>';
+  document.body.appendChild(countEdit);
+  let editKey = null, editTimer;
+  function closeCountEdit() { countEdit.classList.remove("on"); editKey = null; clearTimeout(editTimer); }
+  function openCountEdit(key, chip) {
+    editKey = key;
+    countEdit.querySelector(".dc-edit-label").textContent = "Correct: " + chip.firstChild.textContent.trim();
+    countEdit.querySelector(".dc-edit-val").textContent = dayCounts[key];
+    countEdit.classList.add("on");
+    clearTimeout(editTimer);
+    editTimer = setTimeout(closeCountEdit, 8000);   // nobody touched it: tidy away
+  }
+  countEdit.addEventListener("click", e => {
+    if (e.target === countEdit) { closeCountEdit(); return; }   // tapped the dark background
+    const btn = e.target.closest("button");
+    if (!btn || editKey === null) return;
+    if (btn.classList.contains("dc-done")) { closeCountEdit(); return; }
+    rollDay();
+    dayCounts[editKey] = Math.max(0, dayCounts[editKey] + Number(btn.dataset.d));
+    showCount(editKey);
+    countEdit.querySelector(".dc-edit-val").textContent = dayCounts[editKey];
+    clearTimeout(editTimer);
+    editTimer = setTimeout(closeCountEdit, 1500);   // closes shortly after the last change
+  });
+  document.querySelectorAll(".dc").forEach(chip => {
+    chip.addEventListener("click", () => openCountEdit(chip.id.replace("dc-", ""), chip));
+  });
+
+  // Answer to "Discharge successful?" on a Today card
+  function answerGone(bedId, answer, btn) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+    if (answer === "yes") {
+      beds = beds.filter(b => b.id !== bedId);
+      bumpCount("home");
+      spinOut(btn, () => {
+        render();
+        radarSweep();
+        // Mr Green sets off as the sweep comes round
+        setTimeout(() => mrGreenWalk("Bed " + pad(bed.bed) + " \u00b7 Home!"), 2400);
+      });
+      return;
+    }
+    // Didn't happen: co-ordinator sign-off has to be done again, and it moves to tomorrow.
+    const coord = bed.tiles.find(t => t.disciplineId === "coordinator");
+    if (coord) { coord.currentStep = 0; coord.timestamp = getTimeString(); coord.ms = Date.now(); }
+    bed.targetDay = "tomorrow";
+    bumpCount("failed");
+    render();
+  }
+
+  // One slow turn of the radar for each discharge, then still again
+  function radarSweep() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const arm = document.getElementById("arm");
+    if (!arm.animate) return;
+    const rest = getComputedStyle(arm).opacity;
+    arm.getAnimations().forEach(a => a.cancel());
+    arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 3000, easing: "cubic-bezier(0.45, 0, 0.4, 1)" });
+    arm.animate([{ opacity: rest }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: rest }], { duration: 3000 });
+  }
+
+  function toggleDay(bedId) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+    bed.targetDay = bed.targetDay === "today" ? "tomorrow" : "today";
+    render();
+  }
+
+  // Clearing a bed can be undone for 10 seconds. Held in memory only, then forgotten.
+  let removedBed = null, undoTimer;
+  function forgetRemoved() {
+    removedBed = null;
+    clearTimeout(undoTimer);
+    document.getElementById("undoBar").classList.remove("on");
+  }
+  function removeBed(bedId) {
+    const bed = beds.find(b => b.id === bedId);
+    if (!bed) return;
+    beds = beds.filter(b => b.id !== bedId);
+    render();
+    forgetRemoved();
+    removedBed = bed;
+    document.getElementById("undoText").textContent = "Bed " + pad(bed.bed) + " cleared";
+    document.getElementById("undoBar").classList.add("on");
+    undoTimer = setTimeout(forgetRemoved, 10000);
+  }
+  function undoRemove() {
+    // never put a patient back into a bed that has since been used
+    if (removedBed && !beds.some(b => Number(b.bed) === Number(removedBed.bed))) beds.push(removedBed);
+    forgetRemoved();
+    render();
+  }
+
+  function renderColumn(targetDay, containerId, countId) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = "";
+
+    // Filter beds for the column and sort them numerically by bed number
+    const dayBeds = beds
+      .filter(b => b.targetDay === targetDay)
+      .sort((a, b) => Number(a.bed) - Number(b.bed));
+
+    document.getElementById(countId).innerText = dayBeds.length;
+
+    if (!dayBeds.length) {
+      container.innerHTML = '<p class="none">No beds yet.</p>';
+    }
+
+    dayBeds.forEach(bed => {
+      const card = document.createElement("div");
+      card.className = "bed-card";
+
+      const allGreen = bed.tiles.every(t => t.currentStep === 2);
+      const asking = allGreen && targetDay === "today";
+      if (allGreen && !asking) {
+        card.classList.add("completed-dim");
+      }
+
+      card.innerHTML = `
+        <button type="button" class="bed-badge" onclick="openMove(${bed.id})" aria-label="Bed ${bed.bed}, tap to change bed number">${pad(bed.bed)}</button>
+        <div class="tile-container" id="tiles-${bed.id}"></div>
+        <div class="row-actions">
+          <button type="button" class="btn-move" onclick="toggleDay(${bed.id})">${targetDay === "today" ? "To tomorrow" : "To today"}</button>
+          <button type="button" class="btn-delete" aria-label="Remove bed ${bed.bed}" onclick="removeBed(${bed.id})">&times;</button>
+        </div>
+        ${bed.movedFrom ? `<button type="button" class="moved-chip" onclick="confirmMoved(${bed.id})">Moved from bed ${pad(bed.movedFrom)}. Tap once checked.</button>` : ""}
+      `;
+
+      const tileContainer = card.querySelector('.tile-container');
+
+      bed.tiles.forEach(tileState => {
+        const config = DISCIPLINES.find(d => d.id === tileState.disciplineId);
+        const step = config.steps[tileState.currentStep];
+
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.setAttribute("aria-label", config.name + ": " + step.label);
+        tile.className = `tile ${step.class}`;
+        tile.dataset.ms = tileState.ms;
+        tile.dataset.urgent = targetDay === "today" ? "1" : "0";
+        if (tileState.currentStep === 0 && targetDay === "today" && Date.now() - tileState.ms >= STALE_MINUTES * 60000) {
+          tile.classList.add("stale");
+        }
+        tile.onclick = () => cycleTile(bed.id, config.id);
+
+        tile.innerHTML = `
+          <div class="tile-title">${config.name}</div>
+          <div class="tile-subtitle">${step.label}</div>
+          <div class="tile-time">${tileState.timestamp}</div>
+        `;
+
+        tileContainer.appendChild(tile);
+      });
+
+      if (asking) {
+        card.classList.add("asking");
+        const panel = document.createElement("div");
+        panel.className = "ask-panel";
+        panel.setAttribute("role", "group");
+        panel.setAttribute("aria-label", "Bed " + bed.bed + ": discharge successful?");
+        panel.innerHTML = `
+          <div class="ask-head">
+            <div class="ask-bed">${pad(bed.bed)}</div>
+            <div class="ask-q">Discharge successful?</div>
+          </div>
+          <div class="ask-btns">
+            <button type="button" class="c-yes" onclick="answerGone(${bed.id}, 'yes', this)">Yes, gone home<small>Clears the bed</small></button>
+            <button type="button" class="c-no" onclick="answerGone(${bed.id}, 'no', this)">Didn't happen<small>Moves to tomorrow</small></button>
+          </div>
+        `;
+        card.appendChild(panel);
+      }
+
+      container.appendChild(card);
+    });
+  }
+
+  function render() {
+    if (removedBed && beds.some(b => Number(b.bed) === Number(removedBed.bed))) forgetRemoved();
+    renderColumn("today", "listToday", "countToday");
+    renderColumn("tomorrow", "listTomorrow", "countTomorrow");
+  }
+
+  // Night board: comes on by itself 21:00 to 07:00. The button overrides it until the next changeover.
+  const isNight = () => { const h = new Date().getHours(); return h >= 21 || h < 7; };
+  let autoNight = isNight();
+  function setNight(on) {
+    document.documentElement.classList.toggle("night", on);
+    document.getElementById("nightBtn").textContent = on ? "Day" : "Night";
+  }
+  document.getElementById("nightBtn").addEventListener("click", () =>
+    setNight(!document.documentElement.classList.contains("night")));
+  setInterval(() => { if (isNight() !== autoNight) { autoNight = isNight(); setNight(autoNight); } }, 30000);
+  setNight(autoNight);
+
+  setInterval(() => {
+    document.getElementById("clock").innerText = getTimeString();
+  }, 1000);
+  document.getElementById("clock").innerText = getTimeString();
+
+  // Stuck reds: checked every 30 seconds without redrawing the board
+  setInterval(() => {
+    const limit = Date.now() - STALE_MINUTES * 60000;
+    document.querySelectorAll(".tile.state-red").forEach(el => {
+      el.classList.toggle("stale", el.dataset.urgent === "1" && Number(el.dataset.ms) <= limit);
+    });
+  }, 30000);
+
+  render();
+</script>
+</body>
+</html>
